@@ -176,7 +176,7 @@
   <button id="musicBtn" class="music-btn" type="button">🔊 音樂：開</button>
 
   <main class="stage">
-    <!-- 開場：請將 XXX 換成朋友的本名 -->
+    <!-- 開場 -->
     <div id="intro" class="intro">
       <h1 class="greeting">妳好，何珮慈</h1>
       <button id="startBtn" class="start-btn" type="button">開始</button>
@@ -198,7 +198,7 @@
     ];
 
     const FADE_DURATION = 1000; // 淡入/淡出動畫時間（1秒）
-    const STAY_DURATION = 4000; // 文字停留時間（5秒）
+    const STAY_DURATION = 4000; // 文字停留時間（4秒）
 
     const intro = document.getElementById("intro");
     const startBtn = document.getElementById("startBtn");
@@ -207,18 +207,6 @@
     const musicBtn = document.getElementById("musicBtn");
 
     const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-
-    // ===== 1. 背景音樂：Web Audio API 合成《生日快樂歌》 =====
-    let audioCtx = null;
-    let isMuted = false;
-    let musicLoopTimer = null;
-
-    // 音階頻率表（C4 ~ C5）
-    const NOTES = {
-      C4: 261.63, D4: 293.66, E4: 329.63, F4: 349.23,
-      G4: 392.00, A4: 440.00, Bb4: 466.16, C5: 523.25,
-      D5: 587.33, F5: 698.46, E5: 659.25, G5: 783.99
-    };
 
     // ===== 1. 背景音樂：Web Audio API 溫暖鋼琴/音樂盒合成 =====
     let audioCtx = null;
@@ -320,7 +308,6 @@
       for (const [note, beats, velocity = 1] of HAPPY_BIRTHDAY_MELODY) {
         const startTime = baseTime + cursorBeat * beatSec;
         const dur = beats * beatSec;
-        // 很輕微的人類呼吸感 jitter
         const humanJitter = (Math.random() - 0.5) * 0.018;
         playWarmTone(NOTES[note], startTime + humanJitter, dur * 0.88, 0.16 * velocity, false);
         cursorBeat += beats;
@@ -344,52 +331,6 @@
       if (masterGain && audioCtx) {
         masterGain.gain.setTargetAtTime(isMuted ? 0 : 0.9, audioCtx.currentTime, 0.08);
       }
-      musicBtn.textContent = isMuted ? "🔇 音樂：關" : "🔊 音樂：開";
-    });
-
-
-    function playNote(freq, startTime, duration) {
-      if (!audioCtx || isMuted) return;
-      const osc = audioCtx.createOscillator();
-      const gain = audioCtx.createGain();
-      osc.type = "triangle"; // 柔和類似音樂盒的波形
-      osc.frequency.setValueAtTime(freq, startTime);
-
-      gain.gain.setValueAtTime(0.001, startTime);
-      gain.gain.exponentialRampToValueAtTime(0.18, startTime + 0.03);
-      gain.gain.exponentialRampToValueAtTime(0.001, startTime + duration);
-
-      osc.connect(gain);
-      gain.connect(audioCtx.destination);
-      osc.start(startTime);
-      osc.stop(startTime + duration + 0.05);
-    }
-
-    function scheduleBirthdaySong() {
-      if (!audioCtx) {
-        const AudioContext = window.AudioContext || window.webkitAudioContext;
-        audioCtx = new AudioContext();
-      }
-      if (audioCtx.state === "suspended") {
-        audioCtx.resume();
-      }
-
-      const beatSec = 0.48; // 每拍約 0.48 秒
-      let currentTime = audioCtx.currentTime + 0.1;
-
-      for (const [note, beats] of HAPPY_BIRTHDAY_MELODY) {
-        const dur = beats * beatSec;
-        playNote(NOTES[note], currentTime, dur * 0.92);
-        currentTime += dur;
-      }
-
-      const totalMs = (currentTime - audioCtx.currentTime + 0.8) * 1000;
-      clearTimeout(musicLoopTimer);
-      musicLoopTimer = setTimeout(scheduleBirthdaySong, totalMs);
-    }
-
-    musicBtn.addEventListener("click", () => {
-      isMuted = !isMuted;
       musicBtn.textContent = isMuted ? "🔇 音樂：關" : "🔊 音樂：開";
     });
 
@@ -481,7 +422,7 @@
         void messageEl.offsetWidth;
         messageEl.classList.add("visible");
 
-        // 等待淡入完成 + 停留 5 秒
+        // 等待淡入完成 + 停留
         await wait(FADE_DURATION + STAY_DURATION);
 
         // 淡出
