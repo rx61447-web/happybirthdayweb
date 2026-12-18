@@ -178,7 +178,7 @@
   <main class="stage">
     <!-- 開場：請將 XXX 換成朋友的本名 -->
     <div id="intro" class="intro">
-      <h1 class="greeting">你好 XXX</h1>
+      <h1 class="greeting">妳好，何珮慈</h1>
       <button id="startBtn" class="start-btn" type="button">開始</button>
     </div>
 
@@ -198,7 +198,7 @@
     ];
 
     const FADE_DURATION = 1000; // 淡入/淡出動畫時間（1秒）
-    const STAY_DURATION = 5000; // 文字停留時間（5秒）
+    const STAY_DURATION = 4000; // 文字停留時間（5秒）
 
     const intro = document.getElementById("intro");
     const startBtn = document.getElementById("startBtn");
@@ -220,13 +220,133 @@
       D5: 587.33, F5: 698.46, E5: 659.25, G5: 783.99
     };
 
-    // 《生日快樂歌》旋律 [音高, 拍數]（以 F 大調演奏，音色柔和）
+    // ===== 1. 背景音樂：Web Audio API 溫暖鋼琴/音樂盒合成 =====
+    let audioCtx = null;
+    let isMuted = false;
+    let musicLoopTimer = null;
+    let masterGain = null;
+
+    const NOTES = {
+      C3: 130.81, F3: 174.61, G3: 196.00, A3: 220.00, Bb3: 233.08,
+      C4: 261.63, D4: 293.66, E4: 329.63, F4: 349.23, G4: 392.00,
+      A4: 440.00, Bb4: 466.16, C5: 523.25, D5: 587.33, E5: 659.25,
+      F5: 698.46, G5: 783.99
+    };
+
+    // 《生日快樂歌》旋律 [音高, 拍數, 力度微調]
     const HAPPY_BIRTHDAY_MELODY = [
-      ["C4", 0.75], ["C4", 0.25], ["D4", 1], ["C4", 1], ["F4", 1], ["E4", 2],
-      ["C4", 0.75], ["C4", 0.25], ["D4", 1], ["C4", 1], ["G4", 1], ["F4", 2],
-      ["C4", 0.75], ["C4", 0.25], ["C5", 1], ["A4", 1], ["F4", 1], ["E4", 1], ["D4", 1],
-      ["Bb4", 0.75], ["Bb4", 0.25], ["A4", 1], ["F4", 1], ["G4", 1], ["F4", 2]
+      ["C4", 0.72, 0.85], ["C4", 0.28, 0.72], ["D4", 1.02, 0.92], ["C4", 1.0, 0.90], ["F4", 1.02, 0.98], ["E4", 2.15, 0.88],
+      ["C4", 0.72, 0.85], ["C4", 0.28, 0.72], ["D4", 1.02, 0.92], ["C4", 1.0, 0.90], ["G4", 1.02, 1.00], ["F4", 2.20, 0.90],
+      ["C4", 0.72, 0.88], ["C4", 0.28, 0.76], ["C5", 1.04, 1.05], ["A4", 1.0, 0.96], ["F4", 1.0, 0.92], ["E4", 1.0, 0.88], ["D4", 1.08, 0.86],
+      ["Bb4", 0.72, 0.94], ["Bb4", 0.28, 0.82], ["A4", 1.02, 0.96], ["F4", 1.0, 0.92], ["G4", 1.04, 0.96], ["F4", 2.40, 0.92]
     ];
+
+    // 輕柔伴奏和弦（對應四個樂句的開頭時間，單位：拍）
+    const WARM_CHORDS = [
+      { beat: 0,  notes: ["F3", "A3", "C4"] },
+      { beat: 6,  notes: ["C3", "G3", "Bb3"] },
+      { beat: 12, notes: ["F3", "A3", "C4"] },
+      { beat: 19, notes: ["Bb3", "D4", "F4"] }
+    ];
+
+    function ensureAudioGraph() {
+      if (!audioCtx) {
+        const AudioContext = window.AudioContext || window.webkitAudioContext;
+        audioCtx = new AudioContext();
+
+        masterGain = audioCtx.createGain();
+        masterGain.gain.value = isMuted ? 0 : 0.9;
+        masterGain.connect(audioCtx.destination);
+      }
+      if (audioCtx.state === "suspended") {
+        audioCtx.resume();
+      }
+    }
+
+    function playWarmTone(freq, startTime, duration, peakVolume = 0.14, isChord = false) {
+      if (!audioCtx || isMuted) return;
+
+      // 主體正弦波（溫潤）
+      const oscMain = audioCtx.createOscillator();
+      oscMain.type = "sine";
+      oscMain.frequency.setValueAtTime(freq, startTime);
+
+      // 輕微泛音層（增加空氣感，稍微 detune 避免死板）
+      const oscOver = audioCtx.createOscillator();
+      oscOver.type = "triangle";
+      oscOver.frequency.setValueAtTime(freq * 2, startTime);
+      oscOver.detune.setValueAtTime(isChord ? -4 : 3, startTime);
+
+      const overGain = audioCtx.createGain();
+      overGain.gain.value = isChord ? 0.05 : 0.14;
+
+      // 低通濾波器：柔化音頭與高頻
+      const filter = audioCtx.createBiquadFilter();
+      filter.type = "lowpass";
+      filter.frequency.setValueAtTime(isChord ? 950 : 1750, startTime);
+      filter.Q.value = 0.7;
+
+      // 包絡線：柔和起音 + 自然延音釋放
+      const env = audioCtx.createGain();
+      const attack = isChord ? 0.16 : 0.055;
+      const release = Math.max(0.25, duration * 0.45);
+
+      env.gain.setValueAtTime(0.0001, startTime);
+      env.gain.linearRampToValueAtTime(peakVolume, startTime + attack);
+      env.gain.exponentialRampToValueAtTime(peakVolume * 0.45, startTime + Math.max(attack + 0.05, duration * 0.65));
+      env.gain.exponentialRampToValueAtTime(0.0001, startTime + duration + release);
+
+      oscMain.connect(filter);
+      oscOver.connect(overGain);
+      overGain.connect(filter);
+      filter.connect(env);
+      env.connect(masterGain);
+
+      const stopAt = startTime + duration + release + 0.06;
+      oscMain.start(startTime);
+      oscOver.start(startTime);
+      oscOver.stop(stopAt);
+      oscMain.stop(stopAt);
+    }
+
+    function scheduleBirthdaySong() {
+      ensureAudioGraph();
+
+      const beatSec = 0.54; // 稍微放慢一點，更有溫度
+      const baseTime = audioCtx.currentTime + 0.15;
+      let cursorBeat = 0;
+
+      // 旋律
+      for (const [note, beats, velocity = 1] of HAPPY_BIRTHDAY_MELODY) {
+        const startTime = baseTime + cursorBeat * beatSec;
+        const dur = beats * beatSec;
+        // 很輕微的人類呼吸感 jitter
+        const humanJitter = (Math.random() - 0.5) * 0.018;
+        playWarmTone(NOTES[note], startTime + humanJitter, dur * 0.88, 0.16 * velocity, false);
+        cursorBeat += beats;
+      }
+
+      // 柔和和弦墊底
+      for (const chord of WARM_CHORDS) {
+        const startTime = baseTime + chord.beat * beatSec;
+        for (const n of chord.notes) {
+          playWarmTone(NOTES[n], startTime, beatSec * 2.6, 0.055, true);
+        }
+      }
+
+      const totalMs = (cursorBeat * beatSec + 1.2) * 1000;
+      clearTimeout(musicLoopTimer);
+      musicLoopTimer = setTimeout(scheduleBirthdaySong, totalMs);
+    }
+
+    musicBtn.addEventListener("click", () => {
+      isMuted = !isMuted;
+      if (masterGain && audioCtx) {
+        masterGain.gain.setTargetAtTime(isMuted ? 0 : 0.9, audioCtx.currentTime, 0.08);
+      }
+      musicBtn.textContent = isMuted ? "🔇 音樂：關" : "🔊 音樂：開";
+    });
+
 
     function playNote(freq, startTime, duration) {
       if (!audioCtx || isMuted) return;
